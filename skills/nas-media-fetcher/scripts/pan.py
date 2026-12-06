@@ -22,7 +22,37 @@ UA = (
 )
 
 
+ERRNO_HINTS = {
+    -6: "Baidu Cookie expired or not logged in",
+    -9: "Extraction code (pwd) missing or incorrect",
+    -21: "Share link expired, deleted, or unavailable",
+    12: "Batch transfer error (check target path or quota)",
+}
+
+
+def load_config_env() -> None:
+    cfg = os.path.expanduser(
+        os.environ.get("NAS_MEDIA_CONFIG_ENV", "~/.config/nas-media-fetcher/config.env")
+    )
+    if not os.path.isfile(cfg):
+        return
+    with open(cfg, "r", encoding="utf-8") as f:
+        for line in f:
+            line = line.strip()
+            if not line or line.startswith("#") or "=" not in line:
+                continue
+            if line.startswith("export "):
+                line = line[len("export "):].strip()
+            k, v = line.split("=", 1)
+            k = k.strip()
+            v = v.strip().strip('"').strip("'")
+            v = os.path.expandvars(os.path.expanduser(v))
+            if k and k not in os.environ:
+                os.environ[k] = v
+
+
 def resolve_cookie_file() -> str:
+    load_config_env()
     env_path = os.environ.get("BAIDU_COOKIE_FILE")
     if env_path:
         return os.path.expanduser(env_path)
@@ -143,8 +173,10 @@ def list_share_dir(s: requests.Session, meta: dict, dir_path: str | None = None)
         timeout=15,
     )
     j = r.json()
-    if j.get("errno") != 0:
-        raise RuntimeError(f"share/list failed: errno={j.get('errno')}")
+    errno = j.get("errno")
+    if errno != 0:
+        hint = ERRNO_HINTS.get(errno, "unknown error")
+        raise RuntimeError(f"share/list failed: errno={errno} ({hint})")
     return j.get("list", [])
 
 
@@ -249,7 +281,11 @@ def main():
     p_save.set_defaults(func=cmd_save_share)
 
     args = p.parse_args()
-    args.func(args)
+    try:
+        args.func(args)
+    except RuntimeError as e:
+        print(f"Error: {e}", file=sys.stderr)
+        sys.exit(1)
 
 
 if __name__ == "__main__":
