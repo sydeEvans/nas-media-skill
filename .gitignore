@@ -1,0 +1,7 @@
+.env
+.baidu_cookie
+pcs-config/
+.venv/
+__pycache__/
+*.pyc
+BaiduPCS-Go
